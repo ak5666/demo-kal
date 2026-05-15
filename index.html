@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Structural Health Monitor | 3 Kalman Filter System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { display: ['Orbitron','sans-serif'], mono: ['Share Tech Mono','monospace'] },
+                    colors: { 'cyber-bg':'#060610','neon-orange':'#ff6a00','neon-cyan':'#00e5ff','neon-green':'#00ff88' }
+                }
+            }
+        }
+    </script>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box;}
+        body{background:#060610;font-family:'Share Tech Mono',monospace;color:#ccc;overflow-x:hidden;min-height:100vh;}
+        body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(rgba(0,229,255,.018) 1px,transparent 1px),linear-gradient(90deg,rgba(0,229,255,.018) 1px,transparent 1px);background-size:50px 50px;pointer-events:none;z-index:0;}
+        body::after{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.025) 2px,rgba(0,0,0,.025) 4px);pointer-events:none;z-index:9998;}
+        .bg-glow{position:fixed;inset:0;background:radial-gradient(ellipse at 50% 0%,rgba(0,229,255,.025) 0%,transparent 55%),radial-gradient(ellipse at 80% 100%,rgba(255,106,0,.015) 0%,transparent 40%);pointer-events:none;z-index:0;}
+        .glass{background:rgba(255,255,255,.025);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.06);border-radius:12px;}
+        .glass:hover{border-color:rgba(255,255,255,.1);}
+        .neon-text-orange{color:#ff6a00;text-shadow:0 0 8px rgba(255,106,0,.6),0 0 20px rgba(255,106,0,.3);}
+        .neon-text-cyan{color:#00e5ff;text-shadow:0 0 8px rgba(0,229,255,.6),0 0 20px rgba(0,229,255,.3);}
+        .neon-text-green{color:#00ff88;text-shadow:0 0 8px rgba(0,255,136,.6),0 0 20px rgba(0,255,136,.3);}
+        .neon-border-orange{box-shadow:0 0 12px rgba(255,106,0,.15),inset 0 0 12px rgba(255,106,0,.05);}
+        .neon-border-cyan{box-shadow:0 0 12px rgba(0,229,255,.15),inset 0 0 12px rgba(0,229,255,.05);}
+        .neon-border-green{box-shadow:0 0 12px rgba(0,255,136,.15),inset 0 0 12px rgba(0,255,136,.05);}
+        .badge-raw{background:rgba(255,106,0,.12);color:#ff6a00;border:1px solid rgba(255,106,0,.3);font-size:10px;padding:2px 8px;border-radius:4px;letter-spacing:2px;}
+        .badge-filtered{background:rgba(0,229,255,.1);color:#00e5ff;border:1px solid rgba(0,229,255,.3);font-size:10px;padding:2px 8px;border-radius:4px;letter-spacing:2px;}
+        .status-dot{width:8px;height:8px;border-radius:50%;display:inline-block;}
+        .status-dot.green{background:#00ff88;box-shadow:0 0 8px #00ff88;}
+        .status-dot.red{background:#ff3333;box-shadow:0 0 8px #ff3333;}
+        .status-dot.yellow{background:#ffaa00;box-shadow:0 0 8px #ffaa00;animation:pulse-dot 1.5s ease-in-out infinite;}
+        @keyframes pulse-dot{0%,100%{opacity:1;transform:scale(1);}50%{opacity:.5;transform:scale(.8);}}
+        @keyframes glow-pulse{0%,100%{opacity:.6;}50%{opacity:1;}}
+        @keyframes border-alert{0%,100%{box-shadow:inset 0 0 60px rgba(255,0,0,0);}50%{box-shadow:inset 0 0 60px rgba(255,0,0,.15);}}
+        #alertBorder{position:fixed;inset:0;pointer-events:none;z-index:9990;border:3px solid transparent;transition:border-color .3s;}
+        #alertBorder.active{border-color:rgba(255,0,0,.5);animation:border-alert 1s ease-in-out infinite;}
+        @keyframes warning-flash{0%,100%{opacity:1;}50%{opacity:.3;}}
+        .warning-flash{animation:warning-flash .8s ease-in-out infinite;}
+        @keyframes reconnect-spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+        .reconnect-spin{animation:reconnect-spin 2s linear infinite;}
+        .progress-bar{height:3px;border-radius:2px;overflow:hidden;background:rgba(255,255,255,.05);}
+        .progress-bar-fill{height:100%;border-radius:2px;transition:width .5s ease;}
+        canvas.mini-graph{width:100%;height:80px;display:block;border-radius:6px;}
+        .chart-container{position:relative;height:200px;}
+        @media(min-width:1024px){.chart-container{height:240px;}}
+        .threshold-bar{height:6px;border-radius:3px;background:rgba(255,255,255,.05);position:relative;overflow:hidden;}
+        .threshold-fill{height:100%;border-radius:3px;transition:width .3s ease,background .3s ease;}
+        .threshold-marker{position:absolute;top:-3px;width:2px;height:12px;background:rgba(255,255,255,.4);}
+        #demoPanel{transition:transform .35s cubic-bezier(.4,0,.2,1);}
+        .slider-track{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:3px;background:rgba(255,255,255,.08);outline:none;cursor:pointer;}
+        .slider-track::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#ff6a00;box-shadow:0 0 10px rgba(255,106,0,.5);cursor:pointer;}
+        .slider-track::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:#ff6a00;box-shadow:0 0 10px rgba(255,106,0,.5);cursor:pointer;border:none;}
+        .section-title{font-family:'Orbitron',sans-serif;font-size:11px;letter-spacing:3px;color:rgba(255,255,255,.35);text-transform:uppercase;}
+        ::-webkit-scrollbar{width:6px;}
+        ::-webkit-scrollbar-track{background:rgba(0,0,0,.3);}
+        ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:3px;}
+        ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.2);}
+        @media(prefers-reduced-motion:reduce){*{animation-duration:0s!important;transition-duration:0s!important;}}
+    </style>
+</head>
+<body>
+    <div class="bg-glow"></div>
+    <div id="alertBorder"></div>
+
+    <div class="relative z-10 max-w-[1600px] mx-auto px-4 py-4 lg:px-6">
+        <!-- HEADER -->
+        <header class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-5 pb-4 border-b border-white/5">
+            <div class="flex items-center gap-4">
+                <div id="logo" class="w-11 h-11 rounded-lg bg-gradient-to-br from-neon-cyan to-neon-green flex items-center justify-center cursor-pointer flex-shrink-0 hover:shadow-lg hover:shadow-neon-cyan/20 transition-shadow" aria-label="Logo - click 5 times for calibration">
+                    <i class="fas fa-wave-square text-black text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="font-display text-sm sm:text-base font-bold tracking-wider text-white leading-tight">STRUCTURAL HEALTH MONITOR</h1>
+                    <p class="text-[10px] text-white/30 tracking-widest">ESP32 + KALMAN FILTER SYSTEM v2.4.1</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-5">
+                <div class="text-right hidden sm:block">
+                    <div class="text-[9px] text-white/30 tracking-widest">SYSTEM TIME</div>
+                    <div id="systemTime" class="text-sm neon-text-cyan">--:--:--</div>
+                </div>
+                <div id="connIndicator" class="flex items-center gap-2 px-3 py-1.5 rounded-full border border-yellow-500/30 bg-yellow-500/5">
+                    <span class="status-dot yellow"></span>
+                    <span class="text-[10px] tracking-widest text-yellow-500" id="connText">STANDBY</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- TOP STATUS PANELS -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4" aria-label="System Status Panels">
+            <!-- Kalman Confidence -->
+            <div class="glass p-4">
+                <div class="text-[9px] tracking-widest text-white/30 mb-2">STATE ESTIMATION LEVEL</div>
+                <div class="flex items-end gap-2 mb-2">
+                    <span id="kalmanConfidence" class="text-2xl font-bold neon-text-green">0.0</span>
+                    <span class="text-xs text-white/30 mb-1">%</span>
+                </div>
+                <div class="progress-bar"><div id="kalmanBar" class="progress-bar-fill bg-neon-green" style="width:0%"></div></div>
+            </div>
+            <!-- Sensor Health -->
+            <div class="glass p-4">
+                <div class="text-[9px] tracking-widest text-white/30 mb-2">SENSOR HEALTH</div>
+                <div class="flex items-center gap-2 mb-1">
+                    <span id="sensorDot" class="status-dot yellow"></span>
+                    <span id="sensorStatus" class="text-sm text-yellow-500 tracking-widest">STANDBY</span>
+                </div>
+                <div id="sensorSubtext" class="text-[10px] text-white/20">Simulation active</div>
+            </div>
+            <!-- Filter Accuracy -->
+            <div class="glass p-4">
+                <div class="text-[9px] tracking-widest text-white/30 mb-2">FILTER ACCURACY</div>
+                <div class="flex items-end gap-2 mb-2">
+                    <span id="filterAccuracy" class="text-2xl font-bold neon-text-cyan">0.0</span>
+                    <span class="text-xs text-white/30 mb-1">%</span>
+                </div>
+                <div class="progress-bar"><div id="filterBar" class="progress-bar-fill bg-neon-cyan" style="width:0%"></div></div>
+            </div>
+            <!-- Uptime -->
+            <div class="glass p-4">
+                <div class="text-[9px] tracking-widest text-white/30 mb-2">UPTIME</div>
+                <div id="uptime" class="text-lg font-bold text-white/80 mb-1">00:00:00</div>
+                <div id="lastUpdated" class="text-[10px] text-white/20">Last: --:--:--</div>
+            </div>
+        </section>
+
+        <!-- RAW SENSOR DATA -->
+        <div class="section-title mb-3 pl-1">RAW SENSOR TELEMETRY</div>
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4" aria-label="Raw Sensor Data">
+            <!-- Raw Strain -->
+            <div class="glass p-4 neon-border-orange">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-[10px] tracking-widest text-white/40">STRAIN</span>
+                    <span class="badge-raw">RAW</span>
+                </div>
+                <div class="flex items-end gap-2 mb-1">
+                    <span id="rawStrainVal" class="text-3xl font-bold neon-text-orange">0.00</span>
+                    <span class="text-xs text-white/30 mb-1.5">με</span>
+                </div>
+                <canvas id="rawStrainCanvas" class="mini-graph mt-3"></canvas>
+            </div>
+            <!-- Raw Vibration -->
+            <div class="glass p-4 neon-border-orange">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-[10px] tracking-widest text-white/40">VIBRATION</span>
+                    <span class="badge-raw">RAW</span>
+                </div>
+                <div class="flex items-end gap-2 mb-1">
+                    <span id="rawVibVal" class="text-3xl font-bold neon-text-orange">0.00</span>
+                    <span class="text-xs text-white/30 mb-1.5">mm/s</span>
+                </div>
+                <canvas id="rawVibCanvas" class="mini-graph mt-3"></canvas>
+            </div>
+            <!-- Raw Displacement -->
+            <div class="glass p-4 neon-border-orange">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-[10px] tracking-widest text-white/40">DISPLACEMENT</span>
+                    <span class="badge-raw">RAW</span>
+                </div>
+                <div class="flex items-end gap-2 mb-1">
+                    <span id="rawDispVal" class="text-3xl font-bold neon-text-orange">0.000</span>
+                    <span class="text-xs text-white/30 mb-1.5">mm</span>
+                </div>
+                <canvas id="rawDispCanvas" class="mini-graph mt-3"></canvas>
+            </div>
+        </section>
+
+        <!-- KALMAN FILTERED DATA -->
+        <div class="section-title mb-3 pl-1">KALMAN FILTERED OUTPUT</div>
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4" aria-label="Kalman Filtered Data">
+            <!-- Filtered Strain -->
+            <div class="glass p-4 neon-border-cyan">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-[10px] tracking-widest text-white/40">EST. STRAIN</span>
+                    <span class="badge-filtered">FILTERED</span>
+                </div>
+                <div class="flex items-end gap-2 mb-1">
+                    <span id="filtStrainVal" class="text-3xl font-bold neon-text-cyan">0.00</span>
+                    <span class="text-xs text-white/30 mb-1.5">με</span>
+                </div>
+                <canvas id="filtStrainCanvas" class="mini-graph mt-3"></canvas>
+            </div>
+            <!-- Filtered Vibration -->
+            <div class="glass p-4 neon-border-green">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-[10px] tracking-widest text-white/40">EST. VIBRATION</span>
+                    <span class="badge-filtered">FILTERED</span>
+                </div>
+                <div class="flex items-end gap-2 mb-1">
+                    <span id="filtVibVal" class="text-3xl font-bold neon-text-green">0.00</span>
+                    <span class="text-xs text-white/30 mb-1.5">mm/s</span>
+                </div>
+                <canvas id="filtVibCanvas" class="mini-graph mt-3"></canvas>
+            </div>
+            <!-- Filtered Displacement -->
+            <div class="glass p-4 neon-border-cyan">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-[10px] tracking-widest text-white/40">EST. DISPLACEMENT</span>
+                    <span class="badge-filtered">FILTERED</span>
+                </div>
+                <div class="flex items-end gap-2 mb-1">
+                    <span id="filtDispVal" class="text-3xl font-bold neon-text-cyan">0.000</span>
+                    <span class="text-xs text-white/30 mb-1.5">mm</span>
+                </div>
+                <canvas id="filtDispCanvas" class="mini-graph mt-3"></canvas>
+            </div>
+        </section>
+
+        <!-- COMPARATIVE ANALYSIS CHARTS -->
+        <div class="section-title mb-3 pl-1">COMPARATIVE ANALYSIS — RAW vs FILTERED</div>
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-3 mb-4" aria-label="Comparative Charts">
+            <div class="glass p-4">
+                <div class="text-[10px] tracking-widest text-white/40 mb-3">STRAIN COMPARISON</div>
+                <div class="chart-container"><canvas id="chartStrain"></canvas></div>
+            </div>
+            <div class="glass p-4">
+                <div class="text-[10px] tracking-widest text-white/40 mb-3">VIBRATION COMPARISON</div>
+                <div class="chart-container"><canvas id="chartVib"></canvas></div>
+            </div>
+            <div class="glass p-4">
+                <div class="text-[10px] tracking-widest text-white/40 mb-3">DISPLACEMENT COMPARISON</div>
+                <div class="chart-container"><canvas id="chartDisp"></canvas></div>
+            </div>
+        </section>
+
+        <!-- CRACK DETECTION SYSTEM -->
+        <section class="glass p-5 mb-4" aria-label="Crack Detection System">
+            <div class="flex items-center justify-between mb-5">
+                <div class="section-title">CRACK DETECTION SYSTEM</div>
+                <span id="crackBadge" class="px-3 py-1 rounded-full text-[10px] tracking-widest bg-green-500/10 text-green-400 border border-green-500/30">SAFE</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-5 gap-5">
+                <!-- Main Status -->
+                <div class="md:col-span-2 flex flex-col items-center justify-center py-4">
+                    <div id="crackIcon" class="text-5xl mb-3 text-green-400"><i class="fas fa-shield-halved"></i></div>
+                    <div id="crackStatus" class="text-xl font-display font-bold text-green-400 tracking-widest">SAFE</div>
+                    <div id="crackSub" class="text-xs text-white/30 mt-2 tracking-wider">NO CRACK DETECTED</div>
+                </div>
+                <!-- Vibration Level -->
+                <div>
+                    <div class="text-[9px] tracking-widest text-white/30 mb-2">VIBRATION LEVEL</div>
+                    <div id="crackVibVal" class="text-lg font-bold text-white/70 mb-2">0.00 <span class="text-xs text-white/30">mm/s</span></div>
+                    <div class="threshold-bar mb-1"><div id="crackVibFill" class="threshold-fill bg-neon-green" style="width:0%"></div><div class="threshold-marker" style="left:70%" title="Warning"></div><div class="threshold-marker" style="left:90%;background:rgba(255,50,50,.6)" title="Critical"></div></div>
+                    <div class="flex justify-between text-[8px] text-white/20"><span>0</span><span class="text-yellow-500/50">WARN 35</span><span class="text-red-500/50">CRIT 45</span></div>
+                </div>
+                <!-- Strain Level -->
+                <div>
+                    <div class="text-[9px] tracking-widest text-white/30 mb-2">STRAIN LEVEL</div>
+                    <div id="crackStrainVal" class="text-lg font-bold text-white/70 mb-2">0.00 <span class="text-xs text-white/30">με</span></div>
+                    <div class="threshold-bar mb-1"><div id="crackStrainFill" class="threshold-fill bg-neon-green" style="width:0%"></div><div class="threshold-marker" style="left:70%" title="Warning"></div><div class="threshold-marker" style="left:90%;background:rgba(255,50,50,.6)" title="Critical"></div></div>
+                    <div class="flex justify-between text-[8px] text-white/20"><span>0</span><span class="text-yellow-500/50">WARN 350</span><span class="text-red-500/50">CRIT 450</span></div>
+                </div>
+                <!-- Displacement Level -->
+                <div>
+                    <div class="text-[9px] tracking-widest text-white/30 mb-2">DISPLACEMENT LEVEL</div>
+                    <div id="crackDispVal" class="text-lg font-bold text-white/70 mb-2">0.000 <span class="text-xs text-white/30">mm</span></div>
+                    <div class="threshold-bar mb-1"><div id="crackDispFill" class="threshold-fill bg-neon-green" style="width:0%"></div><div class="threshold-marker" style="left:70%" title="Warning"></div><div class="threshold-marker" style="left:90%;background:rgba(255,50,50,.6)" title="Critical"></div></div>
+                    <div class="flex justify-between text-[8px] text-white/20"><span>0</span><span class="text-yellow-500/50">WARN 7.0</span><span class="text-red-500/50">CRIT 9.0</span></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ALERT LOG + SYSTEM STATUS -->
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-3 mb-6" aria-label="Alert Log and System Status">
+            <!-- Alert Log -->
+            <div class="glass p-4">
+                <div class="section-title mb-3">ALERT LOG</div>
+                <div id="alertLog" class="space-y-2 max-h-48 overflow-y-auto pr-2">
+                    <div class="text-xs text-white/20 text-center py-6 tracking-wider">CLEAR — No alerts recorded</div>
+                </div>
+            </div>
+            <!-- System Status -->
+            <div class="glass p-4">
+                <div class="section-title mb-3">SYSTEM STATUS</div>
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-white/40">ESP32 Sensor Node</span>
+                        <div class="flex items-center gap-2"><span id="esp32Dot" class="status-dot yellow"></span><span id="esp32Status" class="text-[10px] text-yellow-500 tracking-wider">STANDBY</span></div>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-white/40">Firebase Realtime DB</span>
+                        <div class="flex items-center gap-2"><span id="fbDot" class="status-dot red"></span><span id="fbStatus" class="text-[10px] text-red-400 tracking-wider">DISCONNECTED</span></div>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-white/40">Kalman Filter Engine</span>
+                        <div class="flex items-center gap-2"><span class="status-dot green"></span><span class="text-[10px] text-green-400 tracking-wider">ACTIVE</span></div>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-white/40">Data Stream</span>
+                        <div class="flex items-center gap-2"><span id="streamDot" class="status-dot yellow"></span><span id="streamStatus" class="text-[10px] text-yellow-500 tracking-wider">SIMULATION</span></div>
+                    </div>
+                    <div class="border-t border-white/5 pt-3 mt-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs text-white/40">Last Updated</span>
+                            <span id="lastUpdated2" class="text-[10px] text-white/30">--:--:--</span>
+                        </div>
+                        <div class="flex items-center justify-between mt-2">
+                            <span class="text-xs text-white/40">Data Points Received</span>
+                            <span id="dataPoints" class="text-[10px] text-white/30">0</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="text-center text-[9px] text-white/15 tracking-widest pb-4">STRUCTURAL HEALTH MONITORING SYSTEM — AEROSPACE INFRASTRUCTURE DIVISION</footer>
+    </div>
+
+    <!-- HIDDEN DEMO PANEL -->
+    <div id="demoPanel" class="fixed top-0 right-0 h-full w-[360px] bg-black/95 backdrop-blur-xl border-l border-white/10 transform translate-x-full z-[9999] overflow-y-auto">
+        <div class="p-5">
+            <div class="flex items-center justify-between mb-6">
+                <div>
+                    <div class="flex items-center gap-2 mb-1">
+                        <div class="w-2 h-2 rounded-full bg-neon-orange"></div>
+                        <span class="font-display text-xs font-bold tracking-widest text-white/80">CALIBRATION CONSOLE</span>
+                    </div>
+                    <div class="text-[9px] text-white/25 tracking-wider ml-4">v2.4.1 — AUTHORIZED TECHNICIAN ONLY</div>
+                </div>
+                <button id="closeDemoPanel" class="w-8 h-8 rounded-lg border border-white/10 flex items-center justify-center text-white/30 hover:text-white/60 hover:border-white/20 transition-colors" aria-label="Close calibration panel">
+                    <i class="fas fa-xmark text-sm"></i>
+                </button>
+            </div>
+            <div class="border border-white/5 rounded-lg p-4 mb-4 bg-white/[.015]">
+                <div class="text-[9px] text-white/20 tracking-widest mb-1">MODE</div>
+                <div class="flex items-center gap-2">
+                    <div id="overrideIndicator" class="w-2 h-2 rounded-full bg-white/20"></div>
+                    <span id="overrideStatusText" class="text-[10px] text-white/40 tracking-wider">OVERRIDES INACTIVE</span>
+                </div>
+            </div>
+            <!-- Strain Override -->
+            <div class="mb-5">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-[10px] text-white/50 tracking-wider">MANUAL STRAIN OVERRIDE</span>
+                    <span id="strainOverrideVal" class="text-xs neon-text-orange">150.0 με</span>
+                </div>
+                <input type="range" id="strainSlider" class="slider-track" min="0" max="500" step="0.1" value="150">
+                <div class="flex justify-between text-[8px] text-white/15 mt-1"><span>0</span><span>250</span><span>500 με</span></div>
+            </div>
+            <!-- Vibration Override -->
+            <div class="mb-5">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-[10px] text-white/50 tracking-wider">MANUAL VIBRATION OVERRIDE</span>
+                    <span id="vibOverrideVal" class="text-xs neon-text-orange">12.0 mm/s</span>
+                </div>
+                <input type="range" id="vibSlider" class="slider-track" min="0" max="60" step="0.1" value="12">
+                <div class="flex justify-between text-[8px] text-white/15 mt-1"><span>0</span><span>30</span><span>60 mm/s</span></div>
+                <div class="mt-2 flex items-center gap-2">
+                    <div class="w-1.5 h-1.5 rounded-full bg-yellow-500/50"></div>
+                    <span class="text-[8px] text-white/20">THRESHOLD: WARN 35 / CRIT 45 mm/s</span>
+                </div>
+            </div>
+            <!-- Displacement Override -->
+            <div class="mb-5">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-[10px] text-white/50 tracking-wider">MANUAL DISPLACEMENT OVERRIDE</span>
+                    <span id="dispOverrideVal" class="text-xs neon-text-orange">2.500 mm</span>
+                </div>
+                <input type="range" id="dispSlider" class="slider-track" min="0" max="12" step="0.01" value="2.5">
+                <div class="flex justify-between text-[8px] text-white/15 mt-1"><span>0</span><span>6</span><span>12 mm</span></div>
+            </div>
+            <!-- Deactivate -->
+            <button id="deactivateBtn" class="w-full py-2.5 rounded-lg border border-white/10 text-[10px] text-white/40 tracking-widest hover:border-white/20 hover:text-white/60 transition-colors">
+                <i class="fas fa-power-off mr-2"></i>DEACTIVATE ALL OVERRIDES
+            </button>
+            <div class="mt-6 pt-4 border-t border-white/5">
+                <div class="text-[8px] text-white/10 tracking-wider leading-relaxed">
+                    CALIBRATION OVERRIDE MODE ALLOWS DIRECT MANUAL INPUT TO SIMULATE SENSOR READINGS FOR SYSTEM VALIDATION AND CALIBRATION VERIFICATION. ALL OVERRIDES ARE LOGGED INTERNALLY.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Overlay backdrop for demo panel -->
+    <div id="demoOverlay" class="fixed inset-0 bg-black/50 z-[9998] hidden" aria-hidden="true"></div>
+
+    <script>
+    // ============================================================
+    // CONFIGURATION
+    // ============================================================
+    const CONFIG = {
+        // Firebase — Replace with your actual credentials
+        firebase: {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_PROJECT.firebaseapp.com",
+            databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+            projectId: "YOUR_PROJECT",
+            storageBucket: "YOUR_PROJECT.appspot.com",
+            messagingSenderId: "YOUR_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        },
+        // Thresholds
+        thresholds: {
+            vibration: { warn: 35, crit: 45, max: 60 },
+            strain: { warn: 350, crit: 450, max: 500 },
+            displacement: { warn: 7.0, crit: 9.0, max: 12 }
+        },
+        // Buffer sizes
+        miniBufferSize: 50,
+        chartMaxPoints: 70,
+        // Update intervals (ms)
+        dataInterval: 80,
+        chartInterval: 400
+    };
+
+    // ============================================================
+    // STATE
+    // ============================================================
+    let state = {
+        raw: { strain: 0, vibration: 0, displacement: 0 },
+        filtered: { strain: 0, vibration: 0, displacement: 0 },
+        rawBuffers: { strain: [], vibration: [], displacement: [] },
+        filtBuffers: { strain: [], vibration: [], displacement: [] },
+        chartLabels: [],
+        alertLevel: 'SAFE', // SAFE, WARNING, CRITICAL
+        alerts: [],
+        dataPointCount: 0,
+        startTime: Date.now(),
+        lastDataTime: null,
+        firebaseConnected: false,
+        demoMode: true,
+        overrides: { strain: null, vibration: null, displacement: null },
+        alarmActive: false,
+        logoClickCount: 0,
+        logoClickTimer: null
+    };
+
+    // ============================================================
+    // KALMAN FILTER
+    // ============================================================
+    class KalmanFilter {
+        constructor(R, Q) {
+            this.R = R; // Measurement noise covariance
+            this.Q = Q; // Process noise covariance
+            this.P = 1; // Estimation error covariance
+            this.X = 0; // State estimate
+            this.K = 0; // Kalman gain
+        }
+        filter(measurement) {
+            this.P += this.Q;
+            this.K = this.P / (this.P + this.R);
+            this.X += this.K * (measurement - this.X);
+            this.P = (1 - this.K) * this.P;
+            return this.X;
+        }
+        reset(val) { this.X = val || 0; this.P = 1; }
+    }
+
+    const kfStrain = new KalmanFilter(60, 0.8);
+    const kfVib = new KalmanFilter(12, 0.6);
+    const kfDisp = new KalmanFilter(1.2, 0.4);
+
+    // ============================================================
+    // NOISE GENERATION (Box-Muller)
+    // ============================================================
+    function gaussNoise() {
+        let u = 0, v = 0;
+        while (u === 0) u = Math.random();
+        while (v === 0) v = Math.random();
+        return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    }
+
+    // ============================================================
+    // DATA GENERATION
+    // ============================================================
+    let simTime = 0;
+    function generateRawData() {
+        simTime += CONFIG.dataInterval;
+        const t = simTime * 0.001;
+
+        let strainBase, vibBase, dispBase;
+
+        if (state.overrides.strain !== null) {
+            strainBase = state.overrides.strain + gaussNoise() * 8 + 3 * Math.sin(t * 2.7);
+        } else {
+            strainBase = 150 + 50 * Math.sin(t * 0.31) + 30 * Math.sin(t * 0.73) + 15 * Math.sin(t * 1.9) + gaussNoise() * 70;
+        }
+
+        if (state.overrides.vibration !== null) {
+            vibBase = state.overrides.vibration + gaussNoise() * 2.5 + 1.5 * Math.sin(t * 4.1) + Math.sin(t * 11) * 0.8;
+        } else {
+            vibBase = 12 + 8 * Math.sin(t * 0.52) + 5 * Math.sin(t * 1.37) + 3 * Math.sin(t * 3.1) + gaussNoise() * 12;
+        }
+
+        if (state.overrides.displacement !== null) {
+            dispBase = state.overrides.displacement + gaussNoise() * 0.15 + 0.08 * Math.sin(t * 1.8);
+        } else {
+            dispBase = 2.5 + 1.5 * Math.sin(t * 0.22) + 0.8 * Math.sin(t * 0.57) + 0.3 * Math.sin(t * 1.4) + gaussNoise() * 1.2;
+        }
+
+        return {
+            strain: Math.max(0, strainBase),
+            vibration: Math.max(0, vibBase),
+            displacement: Math.max(0, dispBase)
+        };
+    }
+
+    // ============================================================
+    // MINI GRAPH RENDERING
+    // ============================================================
+    function setupCanvas(canvas) {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = rect.width * dpr;
+        canvas.height = rect.height * dpr;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        return { ctx, w: rect.width, h: rect.height };
+    }
+
+    function drawMiniGraph(canvas, data, lineColor, glowR, glowG, glowB) {
+        const { ctx, w, h } = setupCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+
+        // Background
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        ctx.beginPath();
+        ctx.roundRect(0, 0, w, h, 6);
+        ctx.fill();
+
+        // Grid lines
+        ctx.strokeStyle = 'rgba(255,255,255,0.025)';
+        ctx.lineWidth = 1;
+        for (let i = 1; i < 4; i++) {
+            const y = (h / 4) * i;
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+        }
+        for (let i = 1; i < 6; i++) {
+            const x = (w / 6) * i;
+            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+        }
+
+        if (data.length < 2) return;
+
+        const min = Math.min(...data);
+        const max = Math.max(...data);
+        const range = (max - min) || 1;
+        const pad = range * 0.15;
+
+        const pts = data.map((v, i) => ({
+            x: (i / (data.length - 1)) * w,
+            y: h - ((v - min + pad) / (range + pad * 2)) * h * 0.85 - h * 0.075
+        }));
+
+        // Gradient fill under curve
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+            const cpx = (pts[i-1].x + pts[i].x) / 2;
+            ctx.bezierCurveTo(cpx, pts[i-1].y, cpx, pts[i].y, pts[i].x, pts[i].y);
+        }
+        ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, `rgba(${glowR},${glowG},${glowB},0.12)`);
+        grad.addColorStop(1, `rgba(${glowR},${glowG},${glowB},0)`);
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        // Glow line
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+            const cpx = (pts[i-1].x + pts[i].x) / 2;
+            ctx.bezierCurveTo(cpx, pts[i-1].y, cpx, pts[i].y, pts[i].x, pts[i].y);
+        }
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = lineColor;
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = lineColor;
+        ctx.stroke();
+
+        // Bright core line
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = `rgba(255,255,255,0.35)`;
+        ctx.stroke();
+
+        // Scan line at latest point
+        const lp = pts[pts.length - 1];
+        const sg = ctx.createLinearGradient(lp.x - 30, 0, lp.x, 0);
+        sg.addColorStop(0, `rgba(${glowR},${glowG},${glowB},0)`);
+        sg.addColorStop(1, `rgba(${glowR},${glowG},${glowB},0.25)`);
+        ctx.fillStyle = sg;
+        ctx.fillRect(lp.x - 30, 0, 30, h);
+
+        // Dot at latest point
+        ctx.beginPath();
+        ctx.arc(lp.x, lp.y, 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff';
+        ctx.shadowBlur = 8;
+        ctx.shadowColor = lineColor;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+    }
+
+    // ============================================================
+    // CHART.JS SETUP
+    // ============================================================
+    const chartDefaults = {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 0 },
+        interaction: { intersect: false, mode: 'index' },
+        plugins: {
+            legend: {
+                labels: {
+                    color: 'rgba(255,255,255,0.4)',
+                    font: { family: 'Share Tech Mono', size: 10 },
+                    boxWidth: 12, boxHeight: 2, padding: 15
+                }
+            },
+            tooltip: {
+                backgroundColor: 'rgba(0,0,0,0.85)',
+                titleFont: { family: 'Share Tech Mono', size: 10 },
+                bodyFont: { family: 'Share Tech Mono', size: 10 },
+                borderColor: 'rgba(255,255,255,0.1)',
+                borderWidth: 1,
+                padding: 8
+            }
+        },
+        scales: {
+            x: {
+                display: true,
+                grid: { color: 'rgba(255,255,255,0.02)' },
+                ticks: { color: 'rgba(255,255,255,0.15)', font: { family: 'Share Tech Mono', size: 9 }, maxTicksLimit: 8 }
+            },
+            y: {
+                grid: { color: 'rgba(255,255,255,0.03)' },
+                ticks: { color: 'rgba(255,255,255,0.2)', font: { family: 'Share Tech Mono', size: 9 }, maxTicksLimit: 6 }
+            }
+        },
+        elements: {
+            line: { tension: 0.4, borderWidth: 1.8, pointRadius: 0, pointHoverRadius: 3 }
+        }
+    };
+
+    function makeChart(canvasId, labelRaw, labelFilt, colorRaw, colorFilt) {
+        const ctx = document.getElementById(canvasId).getContext('2d');
+        return new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [
+                    { label: labelRaw, data: [], borderColor: colorRaw, backgroundColor: 'transparent', fill: false },
+                    { label: labelFilt, data: [], borderColor: colorFilt, backgroundColor: 'transparent', fill: false }
+                ]
+            },
+            options: JSON.parse(JSON.stringify(chartDefaults))
+        });
+    }
+
+    const chartStrain = makeChart('chartStrain', 'Raw Strain', 'Filtered Strain', '#ff6a00', '#00e5ff');
+    const chartVib = makeChart('chartVib', 'Raw Vibration', 'Filtered Vibration', '#ff6a00', '#00ff88');
+    const chartDisp = makeChart('chartDisp', 'Raw Displacement', 'Filtered Displacement', '#ff6a00', '#00e5ff');
+
+    function updateChart(chart, rawBuf, filtBuf, labels) {
+        chart.data.labels = labels.slice();
+        chart.data.datasets[0].data = rawBuf.slice();
+        chart.data.datasets[1].data = filtBuf.slice();
+        chart.update('none');
+    }
+
+    // ============================================================
+    // ALARM SOUND (Web Audio API)
+    // ============================================================
+    let alarmCtx = null, alarmOsc = null, alarmGain = null, alarmInterval = null;
+
+    function startAlarm() {
+        if (alarmCtx) return;
+        try {
+            alarmCtx = new (window.AudioContext || window.webkitAudioContext)();
+            alarmGain = alarmCtx.createGain();
+            alarmGain.gain.value = 0.12;
+            alarmGain.connect(alarmCtx.destination);
+            alarmOsc = alarmCtx.createOscillator();
+            alarmOsc.type = 'square';
+            alarmOsc.frequency.value = 800;
+            alarmOsc.connect(alarmGain);
+            alarmOsc.start();
+            let high = true;
+            alarmInterval = setInterval(() => {
+                if (alarmOsc) alarmOsc.frequency.value = high ? 820 : 620;
+                high = !high;
+            }, 450);
+            state.alarmActive = true;
+        } catch (e) { /* Audio not supported */ }
+    }
+
+    function stopAlarm() {
+        if (!alarmCtx) return;
+        clearInterval(alarmInterval);
+        try { alarmOsc.stop(); } catch(e) {}
+        try { alarmCtx.close(); } catch(e) {}
+        alarmCtx = null; alarmOsc = null; alarmGain = null; alarmInterval = null;
+        state.alarmActive = false;
+    }
+
+    // ============================================================
+    // ALERT SYSTEM
+    // ============================================================
+    function addAlert(type, message) {
+        const time = new Date();
+        state.alerts.unshift({ type, message, time });
+        if (state.alerts.length > 50) state.alerts.pop();
+        renderAlertLog();
+    }
+
+    function renderAlertLog() {
+        const el = document.getElementById('alertLog');
+        if (state.alerts.length === 0) {
+            el.innerHTML = '<div class="text-xs text-white/20 text-center py-6 tracking-wider">CLEAR — No alerts recorded</div>';
+            return;
+        }
+        el.innerHTML = state.alerts.slice(0, 20).map(a => {
+            const colors = {
+                info: 'border-neon-cyan/30 text-neon-cyan',
+                warning: 'border-yellow-500/30 text-yellow-400',
+                critical: 'border-red-500/30 text-red-400',
+                success: 'border-green-500/30 text-green-400'
+            };
+            const icons = { info: 'fa-circle-info', warning: 'fa-triangle-exclamation', critical: 'fa-circle-exclamation', success: 'fa-circle-check' };
+            const c = colors[a.type] || colors.info;
+            const ic = icons[a.type] || icons.info;
+            const ts = a.time.toLocaleTimeString('en-US', { hour12: false });
+            return `<div class="flex items-start gap-2 p-2 rounded border ${c} bg-white/[.01]">
+                <i class="fas ${ic} text-[10px] mt-0.5 opacity-70"></i>
+                <div class="flex-1 min-w-0">
+                    <div class="text-[10px] leading-tight opacity-80 break-words">${a.message}</div>
+                    <div class="text-[8px] opacity-30 mt-0.5">${ts}</div>
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    // ============================================================
+    // CRACK DETECTION & ALERT LOGIC
+    // ============================================================
+    function evaluateCrackDetection() {
+        const r = state.raw;
+        const th = CONFIG.thresholds;
+        let level = 'SAFE';
+        let reasons = [];
+
+        if (r.vibration >= th.vibration.crit) { level = 'CRITICAL'; reasons.push('Vibration critical'); }
+        else if (r.vibration >= th.vibration.warn) { if (level !== 'CRITICAL') level = 'WARNING'; reasons.push('Vibration elevated'); }
+
+        if (r.strain >= th.strain.crit) { level = 'CRITICAL'; reasons.push('Strain critical'); }
+        else if (r.strain >= th.strain.warn) { if (level !== 'CRITICAL') level = 'WARNING'; reasons.push('Strain elevated'); }
+
+        if (r.displacement >= th.displacement.crit) { level = 'CRITICAL'; reasons.push('Displacement critical'); }
+        else if (r.displacement >= th.displacement.warn) { if (level !== 'CRITICAL') level = 'WARNING'; reasons.push('Displacement elevated'); }
+
+        const prevLevel = state.alertLevel;
+        state.alertLevel = level;
+
+        // Update UI
+        const badge = document.getElementById('crackBadge');
+        const icon = document.getElementById('crackIcon');
+        const status = document.getElementById('crackStatus');
+        const sub = document.getElementById('crackSub');
+        const border = document.getElementById('alertBorder');
+
+        if (level === 'CRITICAL') {
+            badge.className = 'px-3 py-1 rounded-full text-[10px] tracking-widest bg-red-500/15 text-red-400 border border-red-500/40 warning-flash';
+            icon.innerHTML = '<i class="fas fa-skull-crossbones"></i>';
+            icon.className = 'text-5xl mb-3 text-red-400 warning-flash';
+            status.className = 'text-xl font-display font-bold text-red-400 tracking-widest warning-flash';
+            status.textContent = 'CRITICAL';
+            sub.textContent = 'CRACK DETECTED — IMMEDIATE ACTION REQUIRED';
+            sub.className = 'text-xs text-red-400/60 mt-2 tracking-wider';
+            border.classList.add('active');
+            startAlarm();
+        } else if (level === 'WARNING') {
+            badge.className = 'px-3 py-1 rounded-full text-[10px] tracking-widest bg-yellow-500/15 text-yellow-400 border border-yellow-500/40';
+            icon.innerHTML = '<i class="fas fa-triangle-exclamation"></i>';
+            icon.className = 'text-5xl mb-3 text-yellow-400';
+            status.className = 'text-xl font-display font-bold text-yellow-400 tracking-widest';
+            status.textContent = 'WARNING';
+            sub.textContent = 'ANOMALY DETECTED — MONITORING';
+            sub.className = 'text-xs text-yellow-400/50 mt-2 tracking-wider';
+            border.classList.remove('active');
+            stopAlarm();
+        } else {
+            badge.className = 'px-3 py-1 rounded-full text-[10px] tracking-widest bg-green-500/10 text-green-400 border border-green-500/30';
+            icon.innerHTML = '<i class="fas fa-shield-halved"></i>';
+            icon.className = 'text-5xl mb-3 text-green-400';
+            status.className = 'text-xl font-display font-bold text-green-400 tracking-widest';
+            status.textContent = 'SAFE';
+            sub.textContent = 'NO CRACK DETECTED';
+            sub.className = 'text-xs text-white/30 mt-2 tracking-wider';
+            border.classList.remove('active');
+            stopAlarm();
+        }
+
+        // Threshold bars
+        updateThresholdBar('crackVibFill', r.vibration, th.vibration.max);
+        updateThresholdBar('crackStrainFill', r.strain, th.strain.max);
+        updateThresholdBar('crackDispFill', r.displacement, th.displacement.max);
+
+        document.getElementById('crackVibVal').innerHTML = `${r.vibration.toFixed(2)} <span class="text-xs text-white/30">mm/s</span>`;
+        document.getElementById('crackStrainVal').innerHTML = `${r.strain.toFixed(2)} <span class="text-xs text-white/30">με</span>`;
+        document.getElementById('crackDispVal').innerHTML = `${r.displacement.toFixed(3)} <span class="text-xs text-white/30">mm</span>`;
+
+        // Generate alerts on level change
+        if (level !== prevLevel) {
+            if (level === 'CRITICAL') {
+                addAlert('critical', `CRITICAL: ${reasons.join(', ')}. Structural integrity compromised.`);
+            } else if (level === 'WARNING') {
+                addAlert('warning', `WARNING: ${reasons.join(', ')}. Continued monitoring required.`);
+            } else if (prevLevel !== 'SAFE') {
+                addAlert('success', 'System returned to SAFE status. All parameters nominal.');
+            }
+        }
+    }
+
+    function updateThresholdBar(id, value, max) {
+        const el = document.getElementById(id);
+        const pct = Math.min(100, (value / max) * 100);
+        el.style.width = pct + '%';
+        if (pct >= 90) el.style.background = '#ff3333';
+        else if (pct >= 70) el.style.background = '#ffaa00';
+        else el.style.background = '#00ff88';
+    }
+
+    // ============================================================
+    // UI UPDATE
+    // ============================================================
+    function updateUI() {
+        const r = state.raw, f = state.filtered;
+
+        // Raw values
+        document.getElementById('rawStrainVal').textContent = r.strain.toFixed(2);
+        document.getElementById('rawVibVal').textContent = r.vibration.toFixed(2);
+        document.getElementById('rawDispVal').textContent = r.displacement.toFixed(3);
+
+        // Filtered values
+        document.getElementById('filtStrainVal').textContent = f.strain.toFixed(2);
+        document.getElementById('filtVibVal').textContent = f.vibration.toFixed(2);
+        document.getElementById('filtDispVal').textContent = f.displacement.toFixed(3);
+
+        // Mini graphs
+        drawMiniGraph(document.getElementById('rawStrainCanvas'), state.rawBuffers.strain, '#ff6a00', 255, 106, 0);
+        drawMiniGraph(document.getElementById('rawVibCanvas'), state.rawBuffers.vibration, '#ff6a00', 255, 106, 0);
+        drawMiniGraph(document.getElementById('rawDispCanvas'), state.rawBuffers.displacement, '#ff6a00', 255, 106, 0);
+        drawMiniGraph(document.getElementById('filtStrainCanvas'), state.filtBuffers.strain, '#00e5ff', 0, 229, 255);
+        drawMiniGraph(document.getElementById('filtVibCanvas'), state.filtBuffers.vibration, '#00ff88', 0, 255, 136);
+        drawMiniGraph(document.getElementById('filtDispCanvas'), state.filtBuffers.displacement, '#00e5ff', 0, 229, 255);
+
+        // Status panels
+        // Kalman confidence — based on how close P is to 0 (more converged = higher confidence)
+        const avgP = (kfStrain.P + kfVib.P + kfDisp.P) / 3;
+        const confidence = Math.max(0, Math.min(99.9, (1 - avgP / 2) * 100));
+        document.getElementById('kalmanConfidence').textContent = confidence.toFixed(1);
+        document.getElementById('kalmanBar').style.width = confidence + '%';
+
+        // Filter accuracy — how much noise was reduced
+        const strainNoise = Math.abs(r.strain - f.strain);
+        const vibNoise = Math.abs(r.vibration - f.vibration);
+        const dispNoise = Math.abs(r.displacement - f.displacement);
+        const totalRaw = Math.abs(r.strain) + Math.abs(r.vibration) + Math.abs(r.displacement) + 0.001;
+        const totalNoise = strainNoise + vibNoise + dispNoise;
+        const accuracy = Math.max(0, Math.min(99.9, (1 - totalNoise / totalRaw) * 100));
+        document.getElementById('filterAccuracy').textContent = accuracy.toFixed(1);
+        document.getElementById('filterBar').style.width = accuracy + '%';
+
+        // Last updated
+        const now = new Date();
+        const ts = now.toLocaleTimeString('en-US', { hour12: false });
+        state.lastDataTime = now;
+        document.getElementById('lastUpdated').textContent = 'Last: ' + ts;
+        document.getElementById('lastUpdated2').textContent = ts;
+        document.getElementById('dataPoints').textContent = state.dataPointCount;
+
+        // Crack detection
+        evaluateCrackDetection();
+    }
+
+    // ============================================================
+    // UPTIME TIMER
+    // ============================================================
+    function updateUptime() {
+        const elapsed = Math.floor((Date.now() - state.startTime) / 1000);
+        const h = String(Math.floor(elapsed / 3600)).padStart(2, '0');
+        const m = String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0');
+        const s = String(elapsed % 60).padStart(2, '0');
+        document.getElementById('uptime').textContent = `${h}:${m}:${s}`;
+
+        const now = new Date();
+        document.getElementById('systemTime').textContent = now.toLocaleTimeString('en-US', { hour12: false });
+    }
+
+    // ============================================================
+    // MAIN DATA LOOP
+    // ============================================================
+    function dataTick() {
+        let rawData;
+        if (!state.demoMode && state.firebaseConnected) {
+            // Firebase data is pushed via listener, skip generation
+            return;
+        }
+        rawData = generateRawData();
+        processData(rawData);
+    }
+
+    function processData(rawData) {
+        state.raw = rawData;
+        state.dataPointCount++;
+
+        // Kalman filter
+        state.filtered.strain = kfStrain.filter(rawData.strain);
+        state.filtered.vibration = kfVib.filter(rawData.vibration);
+        state.filtered.displacement = kfDisp.filter(rawData.displacement);
+
+        // Buffers
+        const maxMini = CONFIG.miniBufferSize;
+        for (const key of ['strain', 'vibration', 'displacement']) {
+            state.rawBuffers[key].push(rawData[key]);
+            state.filtBuffers[key].push(state.filtered[key]);
+            if (state.rawBuffers[key].length > maxMini) state.rawBuffers[key].shift();
+            if (state.filtBuffers[key].length > maxMini) state.filtBuffers[key].shift();
+        }
+
+        // Chart labels
+        const now = new Date();
+        const label = now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        state.chartLabels.push(label);
+        if (state.chartLabels.length > CONFIG.chartMaxPoints) state.chartLabels.shift();
+
+        updateUI();
+    }
+
+    function chartTick() {
+        const maxC = CONFIG.chartMaxPoints;
+        const rawS = state.rawBuffers.strain.slice(-maxC);
+        const rawV = state.rawBuffers.vibration.slice(-maxC);
+        const rawD = state.rawBuffers.displacement.slice(-maxC);
+        const filtS = state.filtBuffers.strain.slice(-maxC);
+        const filtV = state.filtBuffers.vibration.slice(-maxC);
+        const filtD = state.filtBuffers.displacement.slice(-maxC);
+        const labels = state.chartLabels.slice(-maxC);
+
+        updateChart(chartStrain, rawS, filtS, labels);
+        updateChart(chartVib, rawV, filtV, labels);
+        updateChart(chartDisp, rawD, filtD, labels);
+    }
+
+    // ============================================================
+    // FIREBASE INITIALIZATION
+    // ============================================================
+    let db = null;
+    const isFirebaseConfigured = !CONFIG.firebase.databaseURL.includes('YOUR_PROJECT');
+
+    if (isFirebaseConfigured) {
+        try {
+            const app = firebase.initializeApp(CONFIG.firebase);
+            db = firebase.database();
+
+            db.ref('.info/connected').on('value', snap => {
+                state.firebaseConnected = snap.val() === true;
+                updateConnectionUI();
+            });
+
+            db.ref('sensorData/raw').on('value', snap => {
+                const d = snap.val();
+                if (d) {
+                    state.demoMode = false;
+                    const rawData = {
+                        strain: parseFloat(d.strain) || 0,
+                        vibration: parseFloat(d.vibration) || 0,
+                        displacement: parseFloat(d.displacement) || 0
+                    };
+                    processData(rawData);
+                }
+            });
+
+            // If filtered data available from ESP32, use it
+            db.ref('sensorData/filtered').on('value', snap => {
+                const d = snap.val();
+                if (d) {
+                    state.filtered.strain = parseFloat(d.strain) || state.filtered.strain;
+                    state.filtered.vibration = parseFloat(d.vibration) || state.filtered.vibration;
+                    state.filtered.displacement = parseFloat(d.displacement) || state.filtered.displacement;
+                }
+            });
+
+            db.ref('sensorData/alert/crack').on('value', snap => {
+                const v = snap.val();
+                if (v === true) addAlert('critical', 'Firebase: Crack alert received from sensor node.');
+                else if (v === false) addAlert('success', 'Firebase: Crack alert cleared by sensor node.');
+            });
+
+            addAlert('info', 'Firebase connection initialized. Waiting for sensor data...');
+
+        } catch (e) {
+            console.warn('Firebase init error:', e);
+            state.demoMode = true;
+            addAlert('warning', 'Firebase initialization failed. Running in simulation mode.');
+        }
+    } else {
+        state.demoMode = true;
+        updateConnectionUI();
+    }
+
+    function updateConnectionUI() {
+        const conn = document.getElementById('connIndicator');
+        const connText = document.getElementById('connText');
+        const sensorDot = document.getElementById('sensorDot');
+        const sensorStatus = document.getElementById('sensorStatus');
+        const sensorSub = document.getElementById('sensorSubtext');
+        const esp32Dot = document.getElementById('esp32Dot');
+        const esp32Status = document.getElementById('esp32Status');
+        const fbDot = document.getElementById('fbDot');
+        const fbStatus = document.getElementById('fbStatus');
+        const streamDot = document.getElementById('streamDot');
+        const streamStatus = document.getElementById('streamStatus');
+
+        if (state.firebaseConnected) {
+            conn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full border border-green-500/30 bg-green-500/5';
+            conn.querySelector('.status-dot').className = 'status-dot green';
+            connText.className = 'text-[10px] tracking-widest text-green-400';
+            connText.textContent = 'ONLINE';
+            sensorDot.className = 'status-dot green';
+            sensorStatus.className = 'text-sm text-green-400 tracking-widest';
+            sensorStatus.textContent = 'ONLINE';
+            sensorSub.textContent = 'Receiving data';
+            esp32Dot.className = 'status-dot green';
+            esp32Status.className = 'text-[10px] text-green-400 tracking-wider';
+            esp32Status.textContent = 'CONNECTED';
+            fbDot.className = 'status-dot green';
+            fbStatus.className = 'text-[10px] text-green-400 tracking-wider';
+            fbStatus.textContent = 'CONNECTED';
+            streamDot.className = 'status-dot green';
+            streamStatus.className = 'text-[10px] text-green-400 tracking-wider';
+            streamStatus.textContent = 'LIVE';
+        } else if (isFirebaseConfigured) {
+            conn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full border border-red-500/30 bg-red-500/5';
+            conn.querySelector('.status-dot').className = 'status-dot red';
+            connText.className = 'text-[10px] tracking-widest text-red-400';
+            connText.textContent = 'OFFLINE';
+            sensorDot.className = 'status-dot red';
+            sensorStatus.className = 'text-sm text-red-400 tracking-widest';
+            sensorStatus.textContent = 'OFFLINE';
+            sensorSub.innerHTML = 'No data received <i class="fas fa-rotate reconnect-spin text-[8px] ml-1"></i>';
+            esp32Dot.className = 'status-dot red';
+            esp32Status.className = 'text-[10px] text-red-400 tracking-wider';
+            esp32Status.textContent = 'DISCONNECTED';
+            fbDot.className = 'status-dot yellow';
+            fbStatus.className = 'text-[10px] text-yellow-500 tracking-wider';
+            fbStatus.textContent = 'RECONNECTING';
+            streamDot.className = 'status-dot yellow';
+            streamStatus.className = 'text-[10px] text-yellow-500 tracking-wider';
+            streamStatus.textContent = 'SIMULATION';
+        } else {
+            // Demo/standby mode
+            conn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full border border-yellow-500/30 bg-yellow-500/5';
+            conn.querySelector('.status-dot').className = 'status-dot yellow';
+            connText.className = 'text-[10px] tracking-widest text-yellow-500';
+            connText.textContent = 'STANDBY';
+            sensorDot.className = 'status-dot yellow';
+            sensorStatus.className = 'text-sm text-yellow-500 tracking-widest';
+            sensorStatus.textContent = 'STANDBY';
+            sensorSub.textContent = 'Simulation active';
+            esp32Dot.className = 'status-dot yellow';
+            esp32Status.className = 'text-[10px] text-yellow-500 tracking-wider';
+            esp32Status.textContent = 'STANDBY';
+            fbDot.className = 'status-dot red';
+            fbStatus.className = 'text-[10px] text-red-400 tracking-wider';
+            fbStatus.textContent = 'NOT CONFIGURED';
+            streamDot.className = 'status-dot yellow';
+            streamStatus.className = 'text-[10px] text-yellow-500 tracking-wider';
+            streamStatus.textContent = 'SIMULATION';
+        }
+    }
+
+    // ============================================================
+    // HIDDEN DEMO PANEL
+    // ============================================================
+    const demoPanel = document.getElementById('demoPanel');
+    const demoOverlay = document.getElementById('demoOverlay');
+    let demoPanelOpen = false;
+
+    function toggleDemoPanel(open) {
+        demoPanelOpen = typeof open === 'boolean' ? open : !demoPanelOpen;
+        demoPanel.classList.toggle('translate-x-full', !demoPanelOpen);
+        demoOverlay.classList.toggle('hidden', !demoPanelOpen);
+    }
+
+    // CTRL+SHIFT+D
+    document.addEventListener('keydown', e => {
+        if (e.ctrlKey && e.shiftKey && e.key === 'D') {
+            e.preventDefault();
+            toggleDemoPanel();
+        }
+    });
+
+    // Logo 5 clicks
+    document.getElementById('logo').addEventListener('click', () => {
+        state.logoClickCount++;
+        clearTimeout(state.logoClickTimer);
+        state.logoClickTimer = setTimeout(() => { state.logoClickCount = 0; }, 2000);
+        if (state.logoClickCount >= 5) {
+            state.logoClickCount = 0;
+            toggleDemoPanel();
+        }
+    });
+
+    document.getElementById('closeDemoPanel').addEventListener('click', () => toggleDemoPanel(false));
+    demoOverlay.addEventListener('click', () => toggleDemoPanel(false));
+
+    // Sliders
+    const strainSlider = document.getElementById('strainSlider');
+    const vibSlider = document.getElementById('vibSlider');
+    const dispSlider = document.getElementById('dispSlider');
+
+    function updateOverrideUI() {
+        const anyActive = state.overrides.strain !== null || state.overrides.vibration !== null || state.overrides.displacement !== null;
+        const ind = document.getElementById('overrideIndicator');
+        const txt = document.getElementById('overrideStatusText');
+        if (anyActive) {
+            ind.className = 'w-2 h-2 rounded-full bg-neon-orange';
+            txt.className = 'text-[10px] text-neon-orange tracking-wider';
+            txt.textContent = 'OVERRIDES ACTIVE';
+        } else {
+            ind.className = 'w-2 h-2 rounded-full bg-white/20';
+            txt.className = 'text-[10px] text-white/40 tracking-wider';
+            txt.textContent = 'OVERRIDES INACTIVE';
+        }
+    }
+
+    strainSlider.addEventListener('input', () => {
+        const v = parseFloat(strainSlider.value);
+        state.overrides.strain = v;
+        document.getElementById('strainOverrideVal').textContent = v.toFixed(1) + ' με';
+        updateOverrideUI();
+    });
+
+    vibSlider.addEventListener('input', () => {
+        const v = parseFloat(vibSlider.value);
+        state.overrides.vibration = v;
+        document.getElementById('vibOverrideVal').textContent = v.toFixed(1) + ' mm/s';
+        updateOverrideUI();
+    });
+
+    dispSlider.addEventListener('input', () => {
+        const v = parseFloat(dispSlider.value);
+        state.overrides.displacement = v;
+        document.getElementById('dispOverrideVal').textContent = v.toFixed(3) + ' mm';
+        updateOverrideUI();
+    });
+
+    document.getElementById('deactivateBtn').addEventListener('click', () => {
+        state.overrides = { strain: null, vibration: null, displacement: null };
+        strainSlider.value = 150;
+        vibSlider.value = 12;
+        dispSlider.value = 2.5;
+        document.getElementById('strainOverrideVal').textContent = '150.0 με';
+        document.getElementById('vibOverrideVal').textContent = '12.0 mm/s';
+        document.getElementById('dispOverrideVal').textContent = '2.500 mm';
+        updateOverrideUI();
+        addAlert('info', 'Calibration overrides deactivated. Resuming normal data stream.');
+    });
+
+    // ============================================================
+    // INITIALIZATION
+    // ============================================================
+    // Seed Kalman filters with initial values
+    kfStrain.reset(150);
+    kfVib.reset(12);
+    kfDisp.reset(2.5);
+
+    // Pre-fill buffers with a few points so graphs aren't empty
+    for (let i = 0; i < 10; i++) {
+        const d = generateRawData();
+        state.raw.strain = d.strain;
+        state.raw.vibration = d.vibration;
+        state.raw.displacement = d.displacement;
+        state.filtered.strain = kfStrain.filter(d.strain);
+        state.filtered.vibration = kfVib.filter(d.vibration);
+        state.filtered.displacement = kfDisp.filter(d.displacement);
+        for (const key of ['strain', 'vibration', 'displacement']) {
+            state.rawBuffers[key].push(d[key]);
+            state.filtBuffers[key].push(state.filtered[key]);
+        }
+        const t = new Date(Date.now() - (10 - i) * CONFIG.dataInterval);
+        state.chartLabels.push(t.toLocaleTimeString('en-US', { hour12: false }));
+        state.dataPointCount++;
+    }
+
+    // Start loops
+    setInterval(dataTick, CONFIG.dataInterval);
+    setInterval(chartTick, CONFIG.chartInterval);
+    setInterval(updateUptime, 1000);
+    updateUptime();
+    updateUI();
+    chartTick();
+
+    // Handle window resize for canvas elements
+    let resizeTimer;
+    window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => updateUI(), 200);
+    });
+    </script>
+</body>
+</html>
